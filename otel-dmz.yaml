@@ -1,0 +1,82 @@
+receivers:
+  filelog:
+    include:
+      - /home/bto_apps/DMZ/DMZ.log
+    start_at: beginning
+
+    operators:
+      # 1️⃣ Extraer timestamp ISO antes de los 4 espacios
+      - type: regex_parser
+        regex: '^(?P<ts>\S+)\s{4}'
+
+      # 2️⃣ Convertirlo en timestamp real
+      - type: time_parser
+        parse_from: attributes.ts
+        layout: '%Y-%m-%dT%H:%M:%S.%f%z'
+        output_timezone: 'America/La_Paz'
+
+      # 3️⃣ Extraer JSON del body (después del timestamp y espacios)
+      - type: json_parser
+        parse_from: body
+        flatten: true
+
+processors:
+  transform/redact:
+    log_statements:
+      - context: log
+        statements:
+          - replace_pattern(body, "(Bearer|Token) [A-Za-z0-9._-]+", "\\1 [REDACTED]")
+
+  attributes/enrich:
+    actions:
+      - key: service.name
+        value: dmz
+        action: upsert
+      - key: environment
+        value: prod
+        action: upsert
+      - key: log.source
+        value: dmz-file
+        action: upsert
+      # Enriquecer algunos campos JSON
+      - key: request_method
+        value: '${request_method}'
+        action: upsert
+      - key: status
+        value: '${status}'
+        action: upsert
+      - key: remote_addr
+        value: '${remote_addr}'
+        action: upsert
+      - key: upstream
+        value: '${upstream}'
+        action: upsert
+      - key: request_uri
+        value: '${request_uri}'
+        action: upsert
+      - key: log_type
+        value: '${log_type}'
+        action: upsert
+
+  batch:
+    timeout: 5s
+    send_batch_size: 1000
+
+exporters:
+  clickhouse:
+    endpoint: http://clickhouse:8123
+    database: logs
+    username: otel
+    password: otelpass
+    logs_table_name: dmz
+    timeout: 10s
+
+service:
+  pipelines:
+    logs:
+      receivers: [filelog]
+      processors:
+        - transform/redact
+        - attributes/enrich
+        - batch
+      exporters: [clickhouse]

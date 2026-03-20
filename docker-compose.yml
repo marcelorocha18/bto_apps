@@ -1,0 +1,90 @@
+services:
+  clickhouse:
+    image: clickhouse/clickhouse-server:24.1
+    container_name: clickhouse
+    ports:
+      - "8123:8123"
+      - "9000:9000"
+    volumes:
+      - clickhouse_data:/var/lib/clickhouse
+    environment:
+      CLICKHOUSE_DB: logs
+      CLICKHOUSE_USER: otel
+      CLICKHOUSE_PASSWORD: otelpass
+    restart: unless-stopped
+
+  # 🔹 Collector general (docker + syslogs)
+  otel-collector:
+    image: otel/opentelemetry-collector-contrib:0.96.0
+    container_name: otel-collector
+    depends_on:
+      - clickhouse
+    command: ["--config=/etc/otel/otel-collector.yaml"]
+    user: "0:0"
+    volumes:
+      - ./otel-collector.yaml:/etc/otel/otel-collector.yaml
+      - /var/lib/docker/containers:/var/lib/docker/containers:ro
+      - /var/log:/var/log
+    ports:
+      - "4317:4317"
+      - "4318:4318"
+    restart: unless-stopped
+
+  # 🔹 Collector para logs MTS
+  otel-collector-mts:
+    image: otel/opentelemetry-collector-contrib:0.96.0
+    container_name: otel-collector-mts
+    depends_on:
+      - clickhouse
+    command: ["--config=/etc/otel/otel-mts.yaml"]
+    user: "0:0"
+    volumes:
+      - ./otel-mts.yaml:/etc/otel/otel-mts.yaml
+      - /home/bto_apps/MTS:/mts:ro
+    restart: unless-stopped
+
+  # 🔹 Collector para logs DMZ
+  otel-collector-dmz:
+    image: otel/opentelemetry-collector-contrib:0.96.0
+    container_name: otel-collector-dmz
+    depends_on:
+      - clickhouse
+    command: ["--config=/etc/otel/otel-dmz.yaml"]
+    user: "0:0"
+    volumes:
+      - ./otel-dmz.yaml:/etc/otel/otel-dmz.yaml
+      - /home/bto_apps/DMZ:/home/bto_apps/DMZ:ro
+    restart: unless-stopped
+
+  # 🆕 Collector para logs QR
+  otel-collector-qr:
+    image: otel/opentelemetry-collector-contrib:0.96.0
+    container_name: otel-collector-qr
+    depends_on:
+      - clickhouse
+    command: ["--config=/etc/otel/otel-qr.yaml"]
+    user: "0:0"
+    volumes:
+      - ./otel-qr.yaml:/etc/otel/otel-qr.yaml
+      - /home/bto_apps/QR:/qr:ro
+    restart: unless-stopped
+
+  # 🔹 Grafana
+  grafana:
+    image: grafana/grafana:10.2.3
+    container_name: grafana
+    depends_on:
+      - clickhouse
+    ports:
+      - "3000:3000"
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: admin
+      GF_INSTALL_PLUGINS: grafana-clickhouse-datasource
+    volumes:
+      - grafana_data:/var/lib/grafana
+    restart: unless-stopped
+
+volumes:
+  clickhouse_data:
+  grafana_data:

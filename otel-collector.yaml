@@ -1,0 +1,57 @@
+receivers:
+  filelog:
+    include:
+      - /var/lib/docker/containers/*/*.log
+    start_at: beginning
+    operators:
+      - type: json_parser
+        parse_from: body
+
+        timestamp:
+          parse_from: attributes.time
+          layout: '%Y-%m-%dT%H:%M:%S.%fZ'
+
+processors:
+  transform/redact:
+    log_statements:
+      - context: log
+        statements:
+          - replace_pattern(body, "(Bearer|Token) [A-Za-z0-9._-]+", "\\1 [REDACTED]")
+
+  attributes/enrich:
+    actions:
+      - key: service.name
+        value: third-party-app
+        action: upsert
+      - key: environment
+        value: prod
+        action: upsert
+
+  filter/noise:
+    logs:
+      log_record:
+        - 'IsMatch(body, "healthcheck|ping|metrics")'
+
+  batch:
+    timeout: 5s
+    send_batch_size: 1000
+
+exporters:
+  clickhouse:
+    endpoint: http://clickhouse:8123
+    database: logs
+    username: otel
+    password: otelpass
+    logs_table_name: otel_logs
+    timeout: 10s
+
+service:
+  pipelines:
+    logs:
+      receivers: [filelog]
+      processors:
+        - transform/redact
+        - attributes/enrich
+        - filter/noise
+        - batch
+      exporters: [clickhouse]

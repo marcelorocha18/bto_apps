@@ -1,0 +1,57 @@
+receivers:
+  filelog:
+    include:
+      - /qr/*.log
+    start_at: beginning
+
+    operators:
+      - type: filter
+        expr: 'body matches "^\"Date\""'
+
+        drop: true
+
+      - type: regex_parser
+        regex: '^(?P<ts>[^,]+),[^,]+,"(?P<json>\{.*\})"'
+
+      - type: time_parser
+        parse_from: attributes.ts
+        layout: '%Y-%m-%dT%H:%M:%S.%fZ'
+
+      - type: json_parser
+        parse_from: attributes.json
+        flatten: true
+
+processors:
+  attributes/enrich:
+    actions:
+      - key: service.name
+        value: qr
+        action: upsert
+      - key: environment
+        value: prod
+        action: upsert
+      - key: log.source
+        value: qr-file
+        action: upsert
+
+  batch:
+    timeout: 5s
+    send_batch_size: 1000
+
+exporters:
+  clickhouse:
+    endpoint: http://clickhouse:8123
+    database: logs
+    username: otel
+    password: otelpass
+    logs_table_name: qr
+    timeout: 10s
+
+service:
+  pipelines:
+    logs:
+      receivers: [filelog]
+      processors:
+        - attributes/enrich
+        - batch
+      exporters: [clickhouse]
